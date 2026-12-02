@@ -7,7 +7,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"sort"
+	"io"
+	"slices"
 )
 
 // The reasons OpenEnvelope refuses an envelope. Check them with errors.Is.
@@ -85,7 +86,7 @@ type wire struct {
 
 var strict = base64.RawURLEncoding.Strict()
 
-// OpenEnvelope checks and opens an envelope from GET /disclosures/{id}/envelope. It checks, in order: the shape; the request, the business,
+// OpenEnvelope checks and opens an envelope from GET /disclosures/{id}/envelope. It checks, in order: the shape (one JSON object, nothing after it but white space); the request, the business,
 // the customer, the key and the suite; the customer's signature over everything; the key commitment; and that the sealed content names
 // the same request and holds exactly the values and files you asked for. Nothing is opened unless the signature is good. Download the
 // files you need before you call AckDisclosure: the vault serves them only while the envelope exists.
@@ -93,7 +94,7 @@ func OpenEnvelope(raw []byte, want Expected) (*Opened, error) {
 	var w wire
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&w); err != nil || w.V != envelopeVersion {
+	if err := dec.Decode(&w); err != nil || w.V != envelopeVersion || dec.Decode(&struct{}{}) != io.EOF {
 		return nil, ErrFormat
 	}
 	var enc, commit, ct, sig []byte
@@ -140,7 +141,7 @@ func OpenEnvelope(raw []byte, want Expected) (*Opened, error) {
 
 	names := append(append([]string{}, want.Keys...), want.Files...)
 	// Key names are ASCII, so sorting the strings sorts their bytes.
-	sort.Strings(names)
+	slices.Sort(names)
 	for i := 1; i < len(names); i++ {
 		if names[i] == names[i-1] {
 			return nil, ErrPayload

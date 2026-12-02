@@ -6,5 +6,6 @@ set -eu
 src=${1:?usage: scripts/vendor-spec.sh <path to source checkout>}/docs/openapi-vault.yaml
 root=$(cd "$(dirname "$0")/.." && pwd)
 cp "$src" "$root/testdata/openapi-vault.yaml"
+cp "$src" "$root/spec/openapi-vault.yaml"
 shasum -a 256 "$root/testdata/openapi-vault.yaml" | cut -d' ' -f1 > "$root/testdata/openapi-vault.lock"
 echo "vendored the spec; pinned $(cat "$root/testdata/openapi-vault.lock")"

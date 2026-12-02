@@ -179,7 +179,7 @@ type Key struct {
 	Accept []string `json:"accept,omitempty"`
 }
 
-// CreateSessionParams starts a visit. ReturnURL must be one you registered for the key's mode. State is required: pass a value
+// CreateSessionParams starts a visit. ReturnURL must be one you registered for the key's mode. State is required (1 to 255 characters of A-Z, a-z, 0-9, ".", "_", "~" and "-"): pass a value
 // you can tie to your signed-in user, and check it when the customer returns (see ParseReturn).
 type CreateSessionParams struct {
 	Customer  string  `json:"customer"`
@@ -193,7 +193,7 @@ type CreateSessionParams struct {
 	Disclosure string `json:"disclosure,omitempty"`
 }
 
-// Session is one visit of a customer to the vault. URL is only set by CreateSession.
+// Session is one visit of a customer to the vault. URL is only set by CreateSession and ResetCustomer.
 type Session struct {
 	ID          string        `json:"id"`
 	Customer    string        `json:"customer"`
@@ -307,7 +307,9 @@ type WebhookDelivery struct {
 }
 
 type ListDeliveriesParams struct {
-	Endpoint      string
+	Endpoint string
+	// Status is "pending", "retrying", "delivered" or "failed".
+	Status        string
 	Limit         int
 	StartingAfter int64
 }
@@ -315,6 +317,7 @@ type ListDeliveriesParams struct {
 func (c *Client) ListWebhookDeliveries(ctx context.Context, p ListDeliveriesParams) ([]WebhookDelivery, error) {
 	values := url.Values{}
 	addString(values, "endpoint", p.Endpoint)
+	addString(values, "status", p.Status)
 	addInt(values, "limit", p.Limit)
 	addInt64(values, "starting_after", p.StartingAfter)
 	return list[WebhookDelivery](ctx, c, "/webhook-deliveries"+query(values))
@@ -378,8 +381,14 @@ type ListAuditEventsParams struct {
 	Q        string
 }
 
-// ListAuditEvents lists the audit log, newest first. To read the next page, pass the id of the last event as StartingAfter.
-func (c *Client) ListAuditEvents(ctx context.Context, p ListAuditEventsParams) ([]AuditEvent, error) {
+// AuditEventList is one page of the audit log. Total counts all events that match the filters, not only this page.
+type AuditEventList struct {
+	Data  []AuditEvent `json:"data"`
+	Total int          `json:"total"`
+}
+
+// ListAuditEvents lists the audit log, newest first. It holds only the days of log your plan keeps. To read the next page, pass the id of the last event as StartingAfter.
+func (c *Client) ListAuditEvents(ctx context.Context, p ListAuditEventsParams) (*AuditEventList, error) {
 	values := url.Values{}
 	addInt(values, "limit", p.Limit)
 	addInt64(values, "starting_after", p.StartingAfter)
@@ -388,7 +397,7 @@ func (c *Client) ListAuditEvents(ctx context.Context, p ListAuditEventsParams) (
 	addTime(values, "from", p.From)
 	addTime(values, "to", p.To)
 	addString(values, "q", p.Q)
-	return list[AuditEvent](ctx, c, "/audit-events"+query(values))
+	return call[AuditEventList](ctx, c, http.MethodGet, "/audit-events"+query(values), nil)
 }
 
 // DisclosureKey is a public key you receive disclosures with. Fingerprint is not a secret: keep it in your app config and send it
@@ -407,10 +416,16 @@ type DisclosureKey struct {
 	RetiredAt        *time.Time          `json:"retired_at"`
 }
 
+// DisclosureKeyList holds the keys and the grace period. GraceHours is how many hours a replaced key keeps working.
+type DisclosureKeyList struct {
+	Data       []DisclosureKey `json:"data"`
+	GraceHours int             `json:"grace_hours"`
+}
+
 // ListDisclosureKeys returns the keys of the key's mode, newest first. Keys are registered and retired in the Console, where a
 // member confirms with a code. This API cannot change them.
-func (c *Client) ListDisclosureKeys(ctx context.Context) ([]DisclosureKey, error) {
-	return list[DisclosureKey](ctx, c, "/disclosure-keys")
+func (c *Client) ListDisclosureKeys(ctx context.Context) (*DisclosureKeyList, error) {
+	return call[DisclosureKeyList](ctx, c, http.MethodGet, "/disclosure-keys", nil)
 }
 
 // CreateDisclosureParams asks for a disclosure. Fingerprint is the fingerprint of your disclosure key.
@@ -418,12 +433,14 @@ func (c *Client) ListDisclosureKeys(ctx context.Context) ([]DisclosureKey, error
 // Send Customer, Record, or both. With both, the record must belong to the customer. With only the customer, the customer's one
 // record that holds every key is used; if none or more than one fits, the call fails and says so.
 type CreateDisclosureParams struct {
-	Customer    string   `json:"customer,omitempty"`
-	Record      string   `json:"record,omitempty"`
-	Keys        []string `json:"keys"`
-	Reason      string   `json:"reason"`
-	ExpiresIn   int      `json:"expires_in,omitempty"`
-	Fingerprint string   `json:"disclosure_key_fingerprint"`
+	Customer string   `json:"customer,omitempty"`
+	Record   string   `json:"record,omitempty"`
+	Keys     []string `json:"keys"`
+	// Reason is shown to the customer: at most 280 characters.
+	Reason string `json:"reason"`
+	// ExpiresIn is how long the request waits, in seconds (60 to 259200). Leave it at 0 for the default.
+	ExpiresIn   int    `json:"expires_in,omitempty"`
+	Fingerprint string `json:"disclosure_key_fingerprint"`
 }
 
 // Disclosure is a request to see named keys of one record. It holds names only, never values.
@@ -460,7 +477,9 @@ type DisclosurePage struct {
 
 // ListDisclosuresParams narrows and pages the list. Status is one of the DisclosureStatus values.
 type ListDisclosuresParams struct {
-	Status        DisclosureStatus
+	Status DisclosureStatus
+	// Q matches part of a request id or a customer id (up to 64 characters).
+	Q             string
 	Limit         int
 	StartingAfter string
 }
@@ -477,6 +496,7 @@ func (c *Client) GetDisclosure(ctx context.Context, id string) (*Disclosure, err
 func (c *Client) ListDisclosures(ctx context.Context, p ListDisclosuresParams) (*DisclosurePage, error) {
 	values := url.Values{}
 	addString(values, "status", string(p.Status))
+	addString(values, "q", p.Q)
 	addInt(values, "limit", p.Limit)
 	addString(values, "starting_after", p.StartingAfter)
 	return call[DisclosurePage](ctx, c, http.MethodGet, "/disclosures"+query(values), nil)

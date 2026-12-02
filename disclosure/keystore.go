@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sync"
 
 	"github.com/Custodian-HQ/vault-go/webhook"
@@ -87,7 +88,7 @@ func (m *MemoryKeyStore) Get(customerID string) (ed25519.PublicKey, error) {
 	if !ok {
 		return nil, ErrNoKey
 	}
-	return append(ed25519.PublicKey(nil), key...), nil
+	return slices.Clone(key), nil
 }
 
 func (m *MemoryKeyStore) Put(customerID string, key ed25519.PublicKey) error {
@@ -102,7 +103,7 @@ func (m *MemoryKeyStore) set(customerID string, key ed25519.PublicKey) {
 	if m.keys == nil {
 		m.keys = map[string]ed25519.PublicKey{}
 	}
-	m.keys[customerID] = append(ed25519.PublicKey(nil), key...)
+	m.keys[customerID] = slices.Clone(key)
 }
 
 // PutIfAbsent is the AtomicKeyStore method.
@@ -131,7 +132,8 @@ type ObserveOptions struct {
 	ApproveReset func(customerID, eventType string) (bool, error)
 }
 
-// ObserveEvent is Observe with two more checks. Use it for every verified event.
+// ObserveEvent is Observe with two more checks. Use it for every verified event. Handle the events of one customer one at a time: the
+// time check and the key change are two store steps, so two events of one customer handled at once can still apply in the wrong order.
 //
 // First it calls store.AdvanceLastEvent. If the event is older than the last one handled for the customer, it returns ErrStaleEvent and
 // does nothing else, so a retried old event cannot pin an old key or erase a new one. The check and the update are one atomic store step,

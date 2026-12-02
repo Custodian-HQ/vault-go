@@ -7,6 +7,7 @@ set -eu
 src=${1:?usage: scripts/vendor-fixtures.sh <path to source checkout>}/fixtures/v1
 root=$(cd "$(dirname "$0")/.." && pwd)
 dest=$root/testdata/fixtures/v1
+[ -d "$src" ] || { echo "no fixtures folder at $src"; exit 1; }
 keep=$(mktemp)
 trap 'rm -f "$keep"' EXIT
 cp "$dest/PROVENANCE.md" "$keep"
