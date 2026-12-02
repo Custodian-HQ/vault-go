@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: Custodian Data Vault API
-  version: 1.0.0-beta
+  version: 1.0.0
   summary: The business API of Custodian Data Vault.
   description: |
     Your servers use this API to start customer sessions, read results and manage the vault's settings. Customers never
