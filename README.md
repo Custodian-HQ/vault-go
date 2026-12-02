@@ -6,7 +6,6 @@ You see a value only when the customer approves your request for it.
 This is the official Go library. Use it on your server to follow the whole journey:
 make a customer, send them to the vault, hear what happened, and ask to see a value.
 
-> **Beta.** This is version `1.0.0-beta`. The API and this library can change before `1.0.0`.
 > The library version is the same as the API version it was built for.
 
 ## Before you start
@@ -42,7 +41,7 @@ The examples after step 1 use `ctx` and `c` from that step.
 ## 1. Install and connect
 
 ```sh
-go get github.com/Custodian-HQ/vault-go@v1.0.0-beta
+go get github.com/Custodian-HQ/vault-go@v1.0.0
 ```
 
 Go keeps every version it has seen. Name the version you want, as above.
