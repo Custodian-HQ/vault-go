@@ -15,7 +15,7 @@ var ErrBadReturn = errors.New("custodian: the return address is not valid for th
 //
 // It trusts nothing in the address except the session id, and only when `state` is the exact value your server issued
 // for this signed-in user. A `status` or any other parameter is ignored: anyone can type one. After this, call the
-// API for the session (`sessions.retrieve`) or wait for the webhook to learn what really happened.
+// API for the session (`Client.GetSession`) or wait for the webhook to learn what really happened.
 func ParseReturn(returnURL, expectedState string) (sessionID string, err error) {
 	if expectedState == "" {
 		return "", ErrBadReturn

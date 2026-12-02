@@ -219,3 +219,15 @@ func TestPutIfAbsentKeepsTheFirstKey(t *testing.T) {
 		t.Error("the store must keep its own copy of the key")
 	}
 }
+
+func TestAnEnvelopeWithAnythingAfterItIsRefused(t *testing.T) {
+	raw, want := sealed(t, nil)
+	for name, extra := range map[string]string{"a second object": ` {}`, "a stray brace": `}`, "text": ` x`} {
+		if _, err := OpenEnvelope(append(bytes.Clone(raw), extra...), want); !errors.Is(err, ErrFormat) {
+			t.Errorf("%s after the envelope: %v", name, err)
+		}
+	}
+	if _, err := OpenEnvelope(append(bytes.Clone(raw), " \n"...), want); err != nil {
+		t.Errorf("white space after the envelope: %v", err)
+	}
+}

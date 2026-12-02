@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -78,11 +79,11 @@ func New(apiKey string, opts ...Option) (*Client, error) {
 	if err := c.checkBaseURL(); err != nil {
 		return nil, err
 	}
-	if c.http.CheckRedirect == nil {
-		h := *c.http
+	h := *c.http
+	if h.CheckRedirect == nil {
 		h.CheckRedirect = dropKeyOnOtherOrigin
-		c.http = &h
 	}
+	c.http = &h
 	return c, nil
 }
 
@@ -123,6 +124,8 @@ type APIError struct {
 	Message   string `json:"message"`
 	Param     string `json:"param,omitempty"`
 	RequestID string `json:"request_id,omitempty"`
+	// RetryAfter is how long to wait before you try again. It is set only on a 429 that carries Retry-After, otherwise 0.
+	RetryAfter time.Duration `json:"-"`
 }
 
 // Error gives the status, the code, the message and the request id, which Custodian support asks for.
@@ -156,22 +159,24 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any, opt
 		if err != nil {
 			return err
 		}
-		return parseError(resp.StatusCode, payload)
+		return parseError(resp.StatusCode, resp.Header, payload)
 	}
 	payload, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
 	if err != nil {
 		return err
 	}
 	if int64(len(payload)) > maxResponse {
-		return &APIError{Status: resp.StatusCode, Type: errorTypeAPI, Code: "response_too_large", Message: "the answer is too large to read"}
+		return libError(resp.StatusCode, "response_too_large", "the answer is too large to read")
 	}
 	if out == nil || len(payload) == 0 {
 		return nil
 	}
-	if !json.Valid(payload) {
-		return &APIError{Status: resp.StatusCode, Type: errorTypeAPI, Code: "unparsed_response", Message: "the answer is not valid JSON"}
+	err = json.Unmarshal(payload, out)
+	var syntax *json.SyntaxError
+	if errors.As(err, &syntax) {
+		return libError(resp.StatusCode, "unparsed_response", "the answer is not valid JSON")
 	}
-	return json.Unmarshal(payload, out)
+	return err
 }
 
 // ErrBadID means an id or name for a path is empty, ".", or "..". No real id looks like these, and they would change which endpoint runs.
@@ -272,9 +277,9 @@ func (c *Client) stream(ctx context.Context, path string, header http.Header, ok
 		return nil, err
 	}
 	if resp.StatusCode < 300 {
-		return nil, &APIError{Status: resp.StatusCode, Type: errorTypeAPI, Code: "unexpected_status", Message: "the answer is not the one asked for"}
+		return nil, libError(resp.StatusCode, "unexpected_status", "the answer is not the one asked for")
 	}
-	return nil, parseError(resp.StatusCode, payload)
+	return nil, parseError(resp.StatusCode, resp.Header, payload)
 }
 
 // timeoutError is what stream returns when the answer does not come in time. It matches errors.Is(err, context.DeadlineExceeded) and
@@ -305,15 +310,33 @@ func WithIdempotencyKey(key string) RequestOption {
 	return func(r *http.Request) { r.Header.Set(headerIdempotencyKey, key) }
 }
 
-func parseError(status int, payload []byte) error {
+func parseError(status int, header http.Header, payload []byte) error {
 	var body struct {
 		Error APIError `json:"error"`
 	}
 	if err := json.Unmarshal(payload, &body); err != nil || body.Error.Code == "" {
-		return &APIError{Status: status, Type: errorTypeAPI, Code: "unparsed_error", Message: truncate(strings.TrimSpace(string(payload)), maxRawMessage)}
+		body.Error = APIError{Type: errorTypeAPI, Code: "unparsed_error", Message: truncate(strings.TrimSpace(string(payload)), maxRawMessage)}
 	}
 	body.Error.Status = status
+	if status == http.StatusTooManyRequests {
+		body.Error.RetryAfter = retryAfter(header)
+	}
 	return &body.Error
+}
+
+// maxRetryAfter keeps a wrong header from asking a caller to wait for years.
+const maxRetryAfter = 24 * time.Hour
+
+// retryAfter reads Retry-After as whole seconds, as the spec says. Anything else gives 0.
+func retryAfter(h http.Header) time.Duration {
+	n, err := strconv.ParseInt(strings.TrimSpace(h.Get("Retry-After")), 10, 64)
+	if err != nil || n < 0 {
+		return 0
+	}
+	if n > int64(maxRetryAfter/time.Second) {
+		return maxRetryAfter
+	}
+	return time.Duration(n) * time.Second
 }
 
 // maxRawMessage is how much of a non-JSON error answer goes into APIError.Message, which callers often log.
@@ -324,6 +347,10 @@ func truncate(s string, n int) string {
 		return s
 	}
 	return strings.ToValidUTF8(s[:n], "") + "..."
+}
+
+func libError(status int, code, message string) *APIError {
+	return &APIError{Status: status, Type: errorTypeAPI, Code: code, Message: message}
 }
 
 func newIdempotencyKey() (string, error) {

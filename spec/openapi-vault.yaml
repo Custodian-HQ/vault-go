@@ -31,7 +31,8 @@ info:
       repeat protection, and the answer carries `Idempotency-Unavailable: true`.
     - **Request id:** every answer carries the header `X-Request-Id`. An error body holds the same value as `error.request_id`.
     - **Limits:** the number of requests a key may make comes from your plan, and test mode may have a lower limit. Over the limit
-      you get `429` with `Retry-After`.
+      you get `429` with `Retry-After` (seconds to wait). A `429` for another reason, such as `busy` on a file download, has no
+      `Retry-After`; try again in a moment.
 
     ## Personal data we process about your customers
 
@@ -393,6 +394,7 @@ paths:
         Newest first, in this mode. `status` narrows the list. A pending request whose time has passed is shown as `expired`.
       parameters:
         - { name: status, in: query, schema: { type: string, enum: [pending, approved, rejected, cancelled, expired] } }
+        - { name: q, in: query, description: Part of a request id or a customer id. Up to 64 characters., schema: { type: string, maxLength: 64 } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
         - { name: starting_after, in: query, schema: { type: string } }
       responses:
@@ -605,7 +607,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '429':
-          description: Too many requests (wait for `Retry-After` seconds), or 16 file transfers already run across the vault (`busy`). Try again in a moment.
+          description: Too many requests (wait for `Retry-After` seconds), or 16 file transfers already run across the vault (`busy`, with no `Retry-After`). Try again in a moment.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -844,6 +846,7 @@ paths:
         The delivery log of the key's mode, newest first. `status` is `pending`, `retrying`, `delivered` or `failed`.
       parameters:
         - { name: endpoint, in: query, schema: { type: string } }
+        - { name: status, in: query, description: Only deliveries with this status., schema: { type: string, enum: [pending, retrying, delivered, failed] } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
         - { name: starting_after, in: query, description: The id of the last delivery you received., schema: { type: integer } }
       responses:
@@ -906,7 +909,7 @@ paths:
       operationId: listAuditEvents
       summary: The audit log
       description: |
-        Every change made to your organization's settings, keys, templates and webhooks, newest first, with who made it. The log is for the mode of your key. A change to the whole organization shows in both modes. The log is append-only and each entry is chained to the one before it. Values and secrets are never in it.
+        Every change made to your organization's settings, keys, templates and webhooks, newest first, with who made it. The log is for the mode of your key. A change to the whole organization shows in both modes. The log is append-only and each entry is chained to the one before it. It keeps the events of the last `audit_retention_days` of your plan; older events are not shown and are deleted. Values and secrets are never in it.
       parameters:
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
         - { name: starting_after, in: query, description: The id of the last event you received., schema: { type: integer } }
@@ -1070,7 +1073,7 @@ components:
       required: [v, suite, request_id, business_id, customer_id, kid, enc, commit, ct, sig]
       additionalProperties: false
       properties:
-        v: { type: integer, enum: [1] }
+        v: { type: integer, enum: [2], description: The envelope format version. The vault accepts only 2. }
         suite: { type: string }
         request_id: { type: string }
         business_id: { type: string, description: Your organization's public id. }
@@ -1258,6 +1261,10 @@ components:
           example: { error: { type: authentication_error, code: invalid_api_key, message: The API key is not valid. } }
     RateLimited:
       description: Too many requests. Wait for `Retry-After` seconds.
+      headers:
+        Retry-After:
+          description: Seconds to wait before you try again.
+          schema: { type: integer }
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }

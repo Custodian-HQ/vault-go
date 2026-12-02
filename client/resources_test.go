@@ -58,6 +58,20 @@ func specOperations(t *testing.T) map[string]*regexp.Regexp {
 	return operations
 }
 
+func TestThePublishedSpecCopyIsTheVendoredOne(t *testing.T) {
+	vendored, err := os.ReadFile("../testdata/openapi-vault.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	published, err := os.ReadFile("../spec/openapi-vault.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(vendored) != string(published) {
+		t.Error("spec/openapi-vault.yaml differs from testdata/openapi-vault.yaml: run scripts/vendor-spec.sh")
+	}
+}
+
 // TestEverySDKMethodMatchesTheSpecAndTheSpecIsFullyCovered is the drift guard: the SDK may call only operations the spec has,
 // and must have a method for every operation the spec has.
 func TestEverySDKMethodMatchesTheSpecAndTheSpecIsFullyCovered(t *testing.T) {
@@ -195,7 +209,7 @@ func TestDisclosureMethodsSendAndReadTheRightShapes(t *testing.T) {
 		}
 		gotMethod, gotPath, gotQuery, gotBody = r.Method, r.URL.Path, r.URL.RawQuery, string(body)
 		if r.URL.Path == "/disclosure-keys" && r.Method == http.MethodGet {
-			w.Write([]byte(`{"data":[{"id":"dk_1","name":"Key","fingerprint":"` + strings.Repeat("ab", 32) + `","status":"retiring","retires_at":"2026-10-28T12:00:00Z"}]}`))
+			w.Write([]byte(`{"data":[{"id":"dk_1","name":"Key","fingerprint":"` + strings.Repeat("ab", 32) + `","status":"retiring","retires_at":"2026-10-28T12:00:00Z"}],"grace_hours":72}`))
 			return
 		}
 		w.WriteHeader(201)
@@ -213,7 +227,7 @@ func TestDisclosureMethodsSendAndReadTheRightShapes(t *testing.T) {
 		t.Errorf("unexpected request: %s %s %s", gotMethod, gotPath, gotBody)
 	}
 	keys, err := c.ListDisclosureKeys(ctx)
-	if err != nil || len(keys) != 1 || keys[0].RetiresAt == nil || keys[0].Status != "retiring" {
+	if err != nil || len(keys.Data) != 1 || keys.Data[0].RetiresAt == nil || keys.Data[0].Status != "retiring" || keys.GraceHours != 72 {
 		t.Errorf("keys: %+v %v", keys, err)
 	}
 	if _, err := c.ListDisclosures(ctx, ListDisclosuresParams{Status: "pending", Limit: 5, StartingAfter: "dsc_0"}); err != nil || gotQuery != "limit=5&starting_after=dsc_0&status=pending" {
@@ -330,15 +344,99 @@ func TestAuditEventReadsEveryFieldOfTheSpec(t *testing.T) {
 	defer server.Close()
 	c := mustClient(t, server.URL)
 	events, err := c.ListAuditEvents(context.Background(), ListAuditEventsParams{Limit: 5})
-	if err != nil || len(events) != 2 {
+	if err != nil || len(events.Data) != 2 || events.Total != 2 {
 		t.Fatalf("events %v, err %v", events, err)
 	}
-	if !events[0].Staff || events[0].User != "" || events[0].UserEmail != "" || events[0].Livemode != nil {
-		t.Fatalf("staff event read wrong: %+v", events[0])
+	if !events.Data[0].Staff || events.Data[0].User != "" || events.Data[0].UserEmail != "" || events.Data[0].Livemode != nil {
+		t.Fatalf("staff event read wrong: %+v", events.Data[0])
 	}
-	e := events[1]
+	e := events.Data[1]
 	if e.Staff || e.UserEmail != "a@example.com" || e.APIKeyLabel != "cdv_test_Qa7x…m2Lp" || e.Livemode == nil || *e.Livemode || e.APIKey != "key_1" {
 		t.Fatalf("api event read wrong: %+v", e)
+	}
+}
+
+func TestListAuditEventsReturnsTheTotalOfAllPages(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"data":[{"id":7,"type":"business.suspended","occurred_at":"2026-10-29T10:00:00Z"}],"total":412}`))
+	}))
+	defer server.Close()
+	page, err := mustClient(t, server.URL).ListAuditEvents(context.Background(), ListAuditEventsParams{Limit: 1})
+	if err != nil || len(page.Data) != 1 || page.Total != 412 {
+		t.Fatalf("page %+v, err %v", page, err)
+	}
+}
+
+func TestAPIErrorCarriesRetryAfterOnlyWhenTheAPISendsIt(t *testing.T) {
+	for _, tc := range []struct {
+		name, header string
+		want         time.Duration
+	}{
+		{"seconds", "30", 30 * time.Second},
+		{"none", "", 0},
+		{"not a number", "Wed, 21 Oct 2026 07:28:00 GMT", 0},
+		{"negative", "-5", 0},
+		{"too large", "99999999999", 24 * time.Hour},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tc.header != "" {
+					w.Header().Set("Retry-After", tc.header)
+				}
+				w.WriteHeader(http.StatusTooManyRequests)
+				w.Write([]byte(`{"error":{"type":"rate_limit_error","code":"rate_limited","message":"Slow down."}}`))
+			}))
+			defer server.Close()
+			_, err := mustClient(t, server.URL).GetSession(context.Background(), "ses_1")
+			var apiErr *APIError
+			if !errors.As(err, &apiErr) || apiErr.Status != 429 || apiErr.RetryAfter != tc.want {
+				t.Fatalf("got %+v, want RetryAfter %v", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestRetryAfterIsIgnoredOnOtherStatuses(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "120")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		w.Write([]byte(`down`))
+	}))
+	defer server.Close()
+	_, err := mustClient(t, server.URL).GetSession(context.Background(), "ses_1")
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.Status != 503 || apiErr.RetryAfter != 0 {
+		t.Fatalf("got %+v", err)
+	}
+}
+
+func TestListFiltersQAndStatusAreSent(t *testing.T) {
+	var got string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.URL.RawQuery
+		w.Write([]byte(`{"data":[]}`))
+	}))
+	defer server.Close()
+	c := mustClient(t, server.URL)
+	if _, err := c.ListDisclosures(context.Background(), ListDisclosuresParams{Q: "cus_1"}); err != nil || got != "q=cus_1" {
+		t.Errorf("disclosures: %q %v", got, err)
+	}
+	if _, err := c.ListWebhookDeliveries(context.Background(), ListDeliveriesParams{Status: "failed"}); err != nil || got != "status=failed" {
+		t.Errorf("deliveries: %q %v", got, err)
+	}
+}
+
+func TestRetryAfterIsReadOnAStreamedDownloadToo(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "7")
+		w.WriteHeader(http.StatusTooManyRequests)
+		w.Write([]byte(`{"error":{"type":"rate_limit_error","code":"rate_limited","message":"Slow down."}}`))
+	}))
+	defer server.Close()
+	_, err := mustClient(t, server.URL).DownloadDisclosedFile(context.Background(), "dsc_1", "passport", DownloadFileParams{})
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.RetryAfter != 7*time.Second {
+		t.Fatalf("got %+v", err)
 	}
 }
 

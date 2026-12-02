@@ -1,6 +1,6 @@
 # Custodian Data Vault: Go SDK
 
-Custodian Data Vault lets your business keep sensitive data for your customers, so that **only the customer holds the key**.
+[Custodian Data Vault](https://thecustodian.io/business) lets your business keep sensitive data for your customers, so that **only the customer holds the key**.
 You see a value only when the customer approves your request for it.
 
 This is the official Go library. Use it on your server to follow the whole journey:
@@ -356,12 +356,15 @@ _, err = c.AckDisclosure(ctx, request.ID)
 
 ## 10. Handle errors
 
-Every failed API call returns an `*client.APIError`. Use `errors.As` to read it.
+When the API answers with an error, the call returns an `*client.APIError`. Use `errors.As` to read it. Other failures (a network error, a timeout, a cancelled context, `client.ErrBadID`) are not an `APIError`.
 
 ```go
 var apiErr *client.APIError
 if errors.As(err, &apiErr) {
 	log.Println(apiErr.Status, apiErr.Code, apiErr.Message, apiErr.RequestID)
+	if apiErr.RetryAfter > 0 {
+		time.Sleep(apiErr.RetryAfter) // set only on a rate-limit 429
+	}
 }
 ```
 
@@ -372,7 +375,7 @@ Give the `RequestID` to support if you need help.
 Read the audit log, newest first. Every filter is optional. Pass the id of the last event as `StartingAfter` to read the next page.
 
 ```go
-events, err := c.ListAuditEvents(ctx, client.ListAuditEventsParams{
+page, err := c.ListAuditEvents(ctx, client.ListAuditEventsParams{
 	Limit: 50,
 	Type:  "api_key.created",            // one event type
 	Actor: "member",                     // "member" or "api_key"
@@ -380,13 +383,17 @@ events, err := c.ListAuditEvents(ctx, client.ListAuditEventsParams{
 	To:    time.Now(),                   // before this time
 	Q:     "alice@example.com",          // a member's email, a key id, or text in the event
 })
+// page.Data is the list of events. page.Total counts all events that match, not only this page.
 ```
+
+`ListDisclosureKeys` returns the keys in `.Data` and the grace period in `.GraceHours` (how many hours a replaced key keeps working).
 
 The client does not send your API key to another server if a request is redirected there. This holds for the default HTTP client. If you
 pass your own with `WithHTTPClient` and it has a `CheckRedirect`, that function must do the same.
 
 ## More help
 
+- [Custodian Data Vault](https://thecustodian.io/business): what it is, how it works and plans
 - [Documentation](https://docs.thecustodian.io)
 - [Quickstart](https://docs.thecustodian.io/get-started/quickstart/)
 - [Sessions](https://docs.thecustodian.io/developer/sessions/)
@@ -406,5 +413,5 @@ Run `make check`. It runs `gofmt`, `go vet` and the tests with the race detector
 
 MIT. See [LICENSE](LICENSE).
 
-The `disclosure` package uses [klauspost/compress](https://github.com/klauspost/compress) (v1.18.6) to read compressed files. It is
+The `disclosure` package uses [klauspost/compress](https://github.com/klauspost/compress) to read compressed files. It is
 under the BSD 3-Clause licence. Go fetches it from its own source, and its licence comes with it.

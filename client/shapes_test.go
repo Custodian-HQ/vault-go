@@ -89,6 +89,14 @@ func TestMethodsSendTheBodiesAndQueriesOfTheSpec(t *testing.T) {
 			_, err := c.ListAuditEvents(ctx, ListAuditEventsParams{})
 			return err
 		}, "GET", "/audit-events", "", "", false},
+		{"ListCustomers with every filter", 200, `{"data":[]}`, func(c *Client) error {
+			_, err := c.ListCustomers(ctx, ListCustomersParams{Limit: 5, StartingAfter: "cus_1", ExternalRef: "x", State: CustomerResetEnrolmentNeeded})
+			return err
+		}, "GET", "/customers", "external_ref=x&limit=5&starting_after=cus_1&state=reset%3A+enrolment+needed", "", false},
+		{"CreateCustomer", 201, `{}`, func(c *Client) error {
+			_, err := c.CreateCustomer(ctx, "u1")
+			return err
+		}, "POST", "/customers", "", `{"external_ref":"u1"}`, true},
 		{"CancelDisclosure", 200, `{}`, func(c *Client) error {
 			_, err := c.CancelDisclosure(ctx, "dsc_1")
 			return err

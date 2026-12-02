@@ -3,7 +3,7 @@ package disclosure
 import (
 	"bytes"
 	"errors"
-	"sort"
+	"slices"
 	"unicode/utf8"
 )
 
@@ -35,7 +35,7 @@ type pair struct{ key, value []byte }
 
 // encodeMap writes a map with its keys in the bytewise order of their encodings.
 func encodeMap(pairs []pair) []byte {
-	sort.Slice(pairs, func(i, j int) bool { return bytes.Compare(pairs[i].key, pairs[j].key) < 0 })
+	slices.SortFunc(pairs, func(a, b pair) int { return bytes.Compare(a.key, b.key) })
 	out := head(5, uint64(len(pairs)))
 	for _, p := range pairs {
 		out = append(append(out, p.key...), p.value...)

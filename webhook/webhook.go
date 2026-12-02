@@ -31,7 +31,7 @@ var now = time.Now
 // Verify checks the header against the raw request body, exactly as received. Pass the endpoint's secret (whsec_...).
 // A zero tolerance means DefaultTolerance. The header may hold several v1 signatures: one match is enough. The API signs with one
 // secret only, so after you rotate a secret, events fail until you deploy the new one.
-func Verify(secret, header string, body []byte, tolerance time.Duration, now time.Time) error {
+func Verify(secret, header string, body []byte, tolerance time.Duration, at time.Time) error {
 	// An empty key would let anyone sign a forged event.
 	if secret == "" {
 		return ErrNoSecret
@@ -79,7 +79,7 @@ func Verify(secret, header string, body []byte, tolerance time.Duration, now tim
 	if !matched {
 		return ErrBadSignature
 	}
-	if age := now.Sub(time.Unix(timestamp, 0)); age > tolerance || age < -tolerance {
+	if age := at.Sub(time.Unix(timestamp, 0)); age > tolerance || age < -tolerance {
 		return ErrStale
 	}
 	return nil

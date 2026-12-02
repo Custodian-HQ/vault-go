@@ -361,3 +361,11 @@ func TestPlainHTTPNeedsALocalHostOrAnOption(t *testing.T) {
 		}
 	}
 }
+
+func TestTheCallersHTTPClientIsCopiedEvenWithItsOwnCheckRedirect(t *testing.T) {
+	mine := &http.Client{Timeout: time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return nil }}
+	c := mustClient(t, "https://api.example", WithHTTPClient(mine))
+	if c.http == mine {
+		t.Error("the client uses the caller's http.Client, so later changes to it would be seen")
+	}
+}
