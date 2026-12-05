@@ -41,7 +41,7 @@ The examples after step 1 use `ctx` and `c` from that step.
 ## 1. Install and connect
 
 ```sh
-go get github.com/Custodian-HQ/vault-go@v1.0.0
+go get github.com/Custodian-HQ/vault-go@v1.1.0
 ```
 
 Go keeps every version it has seen. Name the version you want, as above.
@@ -177,7 +177,13 @@ Every `disclosure.KeyStore` keeps the time of the last handled event with `Advan
 An event older than one already handled returns `disclosure.ErrStaleEvent` and does nothing else: a retried old event cannot pin an old key
 or erase a new one. The older `Observe` function trusts the vault: it asks for no approval and does not check the order of events.
 
-**Breaking change.** `disclosure.KeyStore` has a new method, `AdvanceLastEvent`. It replaces `EventClock` (`LastEvent` and `SetLastEvent`), which is
+**Breaking change (hybrid signatures).** The signing key is now a `disclosure.SignKey`: 1,985 bytes, the algorithm id `0x01`, an Ed25519 key
+and an ML-DSA-65 key. `KeyStore` and `AtomicKeyStore` use `disclosure.SignKey` in place of `ed25519.PublicKey`, and `Expected.SignKey` has the same type.
+An envelope signature is good only if both halves verify. `Observe` and `ObserveEvent` refuse a key with another id or length
+(`disclosure.ErrAlgorithm`, `disclosure.ErrSignKey`). The old classic suite `cdv1-x25519-hkdf256-aes256gcm` is gone: use `disclosure.SuiteHybrid`.
+Store the key as 1,985 bytes: a column made for 32 bytes is too small. A key of another size or algorithm is refused, and the error says which.
+
+**Earlier breaking change.** `disclosure.KeyStore` has a new method, `AdvanceLastEvent`. It replaces `EventClock` (`LastEvent` and `SetLastEvent`), which is
 removed. If you have your own store, add the method (see the docs page "Key store"). `disclosure.MemoryKeyStore` has it.
 
 If you keep the keys in a database, make your store an `disclosure.AtomicKeyStore`: add `PutIfAbsent(customerID, key) (stored bool, err error)`,
@@ -282,8 +288,10 @@ Use `errors.Is` to see which check failed.
 | `disclosure.ErrNoKey` | You hold no signing key for this customer. Check that your webhook saw `customer.enrolled`. |
 | `disclosure.ErrKeyChanged` | An event names a different key than the one you kept. Treat it as an attack. |
 | `disclosure.ErrResetNotApproved` | A `customer.reset` or `customer.deleted` event did not erase the key, because `ApproveReset` is not set or said no. |
+| `disclosure.ErrSignKey` | Your stored key is damaged or has the wrong size: "disclosure: the signing key is not valid: expected a 1,985-byte Ed25519 + ML-DSA-65 key". |
+| `disclosure.ErrAlgorithm` | Your stored key uses another algorithm than Ed25519 + ML-DSA-65: "disclosure: the signing key uses an unsupported algorithm: only Ed25519 + ML-DSA-65 is supported". |
 | `disclosure.ErrStaleEvent` | The event is older than one already handled for this customer. Nothing changed. Acknowledge it. |
-| `disclosure.ErrSignature` | The customer's key did not sign this envelope, or the envelope was sealed to a key that is not your disclosure key. |
+| `disclosure.ErrSignature` | The customer's key did not sign this envelope (both the Ed25519 and the ML-DSA half must verify), or the envelope was sealed to a key that is not your disclosure key. |
 | `ErrRequest`, `ErrBusiness`, `ErrCustomer`, `ErrKey` | The envelope is for something else than you asked. |
 | `ErrFormat`, `ErrPayload`, `ErrCommitment` | The envelope is damaged, or its content is not what the customer approved. |
 

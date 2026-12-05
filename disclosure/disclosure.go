@@ -4,7 +4,6 @@
 package disclosure
 
 import (
-	"crypto/ecdh"
 	"crypto/hpke"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -15,8 +14,7 @@ import (
 
 // Suite names, as stored with the business's disclosure key.
 const (
-	SuiteHybrid  = "cdv1-xwing-hkdf256-aes256gcm"
-	SuiteClassic = "cdv1-x25519-hkdf256-aes256gcm"
+	SuiteHybrid = "cdv1-xwing-hkdf256-aes256gcm"
 )
 
 const (
@@ -32,8 +30,6 @@ func kemFor(suite string) (hpke.KEM, error) {
 	switch suite {
 	case SuiteHybrid:
 		return hpke.MLKEM768X25519(), nil
-	case SuiteClassic:
-		return hpke.DHKEM(ecdh.X25519()), nil
 	}
 	return nil, fmt.Errorf("disclosure: unknown suite %q", suite)
 }

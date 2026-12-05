@@ -1,7 +1,6 @@
 package disclosure
 
 import (
-	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -33,8 +32,8 @@ var (
 
 // KeyStore keeps each customer's vault-sign public key, as the customer.enrolled webhook gave it. Back it with your own database.
 type KeyStore interface {
-	Get(customerID string) (ed25519.PublicKey, error)
-	Put(customerID string, key ed25519.PublicKey) error
+	Get(customerID string) (SignKey, error)
+	Put(customerID string, key SignKey) error
 	Delete(customerID string) error
 	// AdvanceLastEvent keeps the created time of the last event handled for the customer. It must be one atomic step, for example
 	// UPDATE ... SET last_event = GREATEST(last_event, $2) ... RETURNING. If created is older than the kept time, it changes nothing and
@@ -49,13 +48,13 @@ type KeyStore interface {
 type AtomicKeyStore interface {
 	KeyStore
 	// PutIfAbsent keeps the key and returns true if the store held none for the customer. If it held one, it changes nothing and returns false.
-	PutIfAbsent(customerID string, key ed25519.PublicKey) (stored bool, err error)
+	PutIfAbsent(customerID string, key SignKey) (stored bool, err error)
 }
 
 // MemoryKeyStore is a KeyStore in memory. It is for tests and for programs that do not restart.
 type MemoryKeyStore struct {
 	mu    sync.Mutex
-	keys  map[string]ed25519.PublicKey
+	keys  map[string]SignKey
 	clock map[string]int64
 }
 
@@ -81,7 +80,7 @@ func (m *MemoryKeyStore) AdvanceLastEvent(customerID string, created int64) (boo
 	return true, nil
 }
 
-func (m *MemoryKeyStore) Get(customerID string) (ed25519.PublicKey, error) {
+func (m *MemoryKeyStore) Get(customerID string) (SignKey, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	key, ok := m.keys[customerID]
@@ -91,7 +90,7 @@ func (m *MemoryKeyStore) Get(customerID string) (ed25519.PublicKey, error) {
 	return slices.Clone(key), nil
 }
 
-func (m *MemoryKeyStore) Put(customerID string, key ed25519.PublicKey) error {
+func (m *MemoryKeyStore) Put(customerID string, key SignKey) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.set(customerID, key)
@@ -99,15 +98,15 @@ func (m *MemoryKeyStore) Put(customerID string, key ed25519.PublicKey) error {
 }
 
 // set stores a copy of the key. The caller holds the lock.
-func (m *MemoryKeyStore) set(customerID string, key ed25519.PublicKey) {
+func (m *MemoryKeyStore) set(customerID string, key SignKey) {
 	if m.keys == nil {
-		m.keys = map[string]ed25519.PublicKey{}
+		m.keys = map[string]SignKey{}
 	}
 	m.keys[customerID] = slices.Clone(key)
 }
 
 // PutIfAbsent is the AtomicKeyStore method.
-func (m *MemoryKeyStore) PutIfAbsent(customerID string, key ed25519.PublicKey) (bool, error) {
+func (m *MemoryKeyStore) PutIfAbsent(customerID string, key SignKey) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, ok := m.keys[customerID]; ok {
@@ -180,7 +179,7 @@ func ObserveEvent(store KeyStore, event *webhook.Event, opts ObserveOptions) err
 // Observe keeps the signing key that a verified webhook event names. It trusts the vault: it asks no approval before a reset erases a key and
 // does not check the order of events. Use ObserveEvent instead. Call it for every event, after webhook.ParseEvent. It acts on three types:
 //
-//	customer.enrolled: keeps the key. If you already hold another key for the customer it returns ErrKeyChanged and keeps the old one.
+//	customer.enrolled: keeps the key. It returns ErrAlgorithm or ErrSignKey if the key is not a valid hybrid key. If you already hold another key for the customer it returns ErrKeyChanged and keeps the old one.
 //	customer.reset, customer.deleted: forgets the key, so the next enrolment can set a new one.
 //
 // Any other type is ignored. The same event may arrive twice; that is harmless. If your store is an AtomicKeyStore, two events handled at
@@ -197,8 +196,11 @@ func Observe(store KeyStore, eventType string, object json.RawMessage) error {
 			return ErrFormat
 		}
 		key, err := strict.DecodeString(o.VaultSignKey)
-		if err != nil || len(key) != ed25519.PublicKeySize {
+		if err != nil || len(key) == 0 {
 			return ErrFormat
+		}
+		if err := SignKey(key).Validate(); err != nil {
+			return err
 		}
 		return pin(store, o.ID, key)
 	case eventCustomerReset, eventCustomerDeleted:
@@ -222,7 +224,7 @@ func objectID(object json.RawMessage) (string, error) {
 }
 
 // pin keeps the key for a customer who has none, and refuses another key for one who has.
-func pin(store KeyStore, id string, key ed25519.PublicKey) error {
+func pin(store KeyStore, id string, key SignKey) error {
 	atomic, isAtomic := store.(AtomicKeyStore)
 	for range 3 {
 		if isAtomic {

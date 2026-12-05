@@ -79,7 +79,7 @@ type Customer struct {
 	Livemode    bool          `json:"livemode"`
 	State       CustomerState `json:"state"`
 	Enrolled    bool          `json:"enrolled"`
-	// VaultSignKey is the customer's public signing key, base64url. Keep the one you got in the customer.enrolled webhook and check envelopes
+	// VaultSignKey is the customer's public signing key (hybrid Ed25519 + ML-DSA-65, 1,985 bytes), base64url. Keep the one you got in the customer.enrolled webhook and check envelopes
 	// against that one; do not rely on this field alone.
 	VaultSignKey string `json:"vault_sign_key,omitempty"`
 	// FirstName and LastName are the name you offered, until the customer confirms or corrects it at enrolment (NameConfirmed). After that you

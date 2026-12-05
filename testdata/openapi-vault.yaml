@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: Custodian Data Vault API
-  version: 1.0.0
+  version: 1.1.0
   summary: The business API of Custodian Data Vault.
   description: |
     Your servers use this API to start customer sessions, read results and manage the vault's settings. Customers never
@@ -1023,7 +1023,7 @@ components:
       properties:
         id: { type: string, example: dk_0f8a1c2d3e4f5a6b7c8d9e0f1a2b3c4d }
         name: { type: string }
-        suite: { type: string }
+        suite: { type: string, enum: [cdv1-xwing-hkdf256-aes256gcm] }
         public_key: { type: string }
         fingerprint: { type: string, description: 64 lowercase hexadecimal characters. Keep it in your app config. It is not a secret. }
         fingerprint_short: { type: string, description: The first 24 characters in six groups of four, for people to read. }
@@ -1074,7 +1074,7 @@ components:
       additionalProperties: false
       properties:
         v: { type: integer, enum: [2], description: The envelope format version. The vault accepts only 2. }
-        suite: { type: string }
+        suite: { type: string, enum: [cdv1-xwing-hkdf256-aes256gcm] }
         request_id: { type: string }
         business_id: { type: string, description: Your organization's public id. }
         customer_id: { type: string }
@@ -1082,7 +1082,7 @@ components:
         enc: { type: string }
         commit: { type: string }
         ct: { type: string }
-        sig: { type: string }
+        sig: { type: string, description: "The hybrid signature of the customer (Ed25519 + ML-DSA-65, algorithm id 1, 3,374 bytes). Both halves must verify. An envelope with any other algorithm id is refused." }
     DisclosurePage:
       type: object
       properties:
@@ -1106,7 +1106,7 @@ components:
         first_name: { type: string, description: "The name the customer confirmed, or the name you offered until they confirm." }
         last_name: { type: string }
         name_confirmed: { type: boolean, description: True once the customer confirmed or corrected the name at enrolment. After that the name cannot be changed through the API. }
-        vault_sign_key: { type: string, description: "The customer's public signing key, base64url. The customer signs every disclosure with it. Keep the one from the `customer.enrolled` webhook and check each sealed package (envelope) against that one; do not rely on this field alone." }
+        vault_sign_key: { type: string, description: "The customer's hybrid public signing key (Ed25519 + ML-DSA-65, algorithm id 1, 1,985 bytes), base64url. The customer signs every disclosure with it. Keep the one from the `customer.enrolled` webhook and check each sealed package (envelope) against that one; do not rely on this field alone." }
         created_at: { type: string, format: date-time }
         reset_at: { type: string, format: date-time, description: 'When the customer last confirmed a reset. Empty if never. While `state` is `reset: enrolment needed`, the customer must enrol again.' }
     CustomerPage:

@@ -2,7 +2,6 @@ package disclosure
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"crypto/hpke"
 	"encoding/base64"
 	"encoding/json"
@@ -18,16 +17,13 @@ import (
 // before the signature is made, so the signature is good for what the envelope holds and only the checks after it can refuse it.
 func sealed(t *testing.T, tamper func(enc, commit, ct *[]byte)) ([]byte, Expected) {
 	t.Helper()
-	const suite = SuiteClassic
+	const suite = SuiteHybrid
 	private, public, err := GenerateKey(suite)
 	if err != nil {
 		t.Fatal(err)
 	}
-	signPublic, signPrivate, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := Expected{RequestID: "dsc_1", BusinessID: "org_1", CustomerID: "cus_1", KID: "dk_1", Keys: []string{"income"}, SignKey: signPublic, Suite: suite, PrivateKey: private}
+	signer := newSigner(3)
+	want := Expected{RequestID: "dsc_1", BusinessID: "org_1", CustomerID: "cus_1", KID: "dk_1", Keys: []string{"income"}, SignKey: signer.key(), Suite: suite, PrivateKey: private}
 
 	names := append([]string{}, want.Keys...)
 	sort.Strings(names)
@@ -62,7 +58,7 @@ func sealed(t *testing.T, tamper func(enc, commit, ct *[]byte)) ([]byte, Expecte
 		{text("v"), uint_(envelopeVersion)}, {text("suite"), text(suite)}, {text("request_id"), text(want.RequestID)}, {text("business_id"), text(want.BusinessID)},
 		{text("customer_id"), text(want.CustomerID)}, {text("kid"), text(want.KID)}, {text("rk"), text(rk)}, {text("enc"), bstr(enc)}, {text("commit"), bstr(commit)}, {text("ct"), bstr(ct)},
 	})
-	sig := ed25519.Sign(signPrivate, append(append([]byte(signatureLabel), 0), statement...))
+	sig := signer.sign(signatureLabel, statement)
 	b64 := base64.RawURLEncoding.EncodeToString
 	raw, err := json.Marshal(wire{V: envelopeVersion, Suite: suite, RequestID: want.RequestID, BusinessID: want.BusinessID, CustomerID: want.CustomerID, KID: want.KID,
 		Enc: b64(enc), Commit: b64(commit), CT: b64(ct), Sig: b64(sig)})
@@ -130,7 +126,7 @@ type gatedStore struct {
 	release chan struct{}
 }
 
-func (g *gatedStore) Get(id string) (ed25519.PublicKey, error) {
+func (g *gatedStore) Get(id string) (SignKey, error) {
 	key, err := g.MemoryKeyStore.Get(id)
 	if errors.Is(err, ErrNoKey) {
 		if g.arrived.Add(1) == 2 {
@@ -145,7 +141,7 @@ func (g *gatedStore) Get(id string) (ed25519.PublicKey, error) {
 }
 
 func TestTwoEnrolmentsAtOnceForOneCustomerPinOneKey(t *testing.T) {
-	a, b := bytes.Repeat([]byte{1}, 32), bytes.Repeat([]byte{2}, 32)
+	a, b := hybridKey(1), hybridKey(2)
 	for round := 0; round < 50; round++ {
 		store := &gatedStore{MemoryKeyStore: &MemoryKeyStore{}, release: make(chan struct{})}
 		if _, ok := KeyStore(store).(AtomicKeyStore); !ok {
@@ -190,7 +186,7 @@ func TestAStoreWithoutPutIfAbsentStillWorks(t *testing.T) {
 	if _, ok := KeyStore(store).(AtomicKeyStore); ok {
 		t.Fatal("the test store must not be atomic")
 	}
-	a, b := bytes.Repeat([]byte{1}, 32), bytes.Repeat([]byte{2}, 32)
+	a, b := hybridKey(1), hybridKey(2)
 	if err := Observe(store, "customer.enrolled", enrolled("cus_1", a)); err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +200,7 @@ func TestAStoreWithoutPutIfAbsentStillWorks(t *testing.T) {
 
 func TestPutIfAbsentKeepsTheFirstKey(t *testing.T) {
 	store := &MemoryKeyStore{}
-	a, b := ed25519.PublicKey(bytes.Repeat([]byte{1}, 32)), ed25519.PublicKey(bytes.Repeat([]byte{2}, 32))
+	a, b := SignKey(hybridKey(1)), SignKey(hybridKey(2))
 	if stored, err := store.PutIfAbsent("cus_1", a); !stored || err != nil {
 		t.Fatalf("first: %v %v", stored, err)
 	}

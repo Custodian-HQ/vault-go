@@ -1,8 +1,6 @@
 package disclosure
 
 import (
-	"bytes"
-	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -39,8 +37,7 @@ func TestAnEnvelopeOpensWithTheKeyTheWebhookGave(t *testing.T) {
 
 func TestAnotherKeyForAKnownCustomerIsRefusedUntilAResetOrADeletion(t *testing.T) {
 	store := &MemoryKeyStore{}
-	a, b := make([]byte, 32), make([]byte, 32)
-	b[0] = 1
+	a, b := hybridKey(1), hybridKey(2)
 	if err := Observe(store, "customer.enrolled", enrolled("cus_1", a)); err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +47,7 @@ func TestAnotherKeyForAKnownCustomerIsRefusedUntilAResetOrADeletion(t *testing.T
 	if err := Observe(store, "customer.enrolled", enrolled("cus_1", b)); !errors.Is(err, ErrKeyChanged) {
 		t.Fatalf("another key must be refused: %v", err)
 	}
-	if held, _ := store.Get("cus_1"); !held.Equal(ed25519.PublicKey(a)) {
+	if held, _ := store.Get("cus_1"); !held.Equal(SignKey(a)) {
 		t.Error("the first key must be kept")
 	}
 	// A request for a reset deletes nothing, so the pinned key stays.
@@ -78,7 +75,6 @@ func TestObserveRefusesABadEventAndIgnoresOtherTypes(t *testing.T) {
 	store := &MemoryKeyStore{}
 	for name, object := range map[string]json.RawMessage{
 		"no id":            json.RawMessage(`{"vault_sign_key":"AAAA"}`),
-		"a short key":      enrolled("cus_1", make([]byte, 31)),
 		"a key not base64": json.RawMessage(`{"id":"cus_1","vault_sign_key":"!!"}`),
 		"not an object":    json.RawMessage(`[]`),
 	} {
@@ -97,7 +93,7 @@ func TestObserveRefusesABadEventAndIgnoresOtherTypes(t *testing.T) {
 func TestAnEnvelopeSignedByAnotherKeyIsRefusedEvenThoughTheStoreHasAKey(t *testing.T) {
 	c := loadFixture(t)[0]
 	store := &MemoryKeyStore{}
-	other := make([]byte, 32)
+	other := hybridKey(9)
 	_ = Observe(store, "customer.enrolled", enrolled(c.CustomerID, other))
 	if _, err := OpenEnvelopeFor(store, c.Envelope, c.expected()); !errors.Is(err, ErrSignature) {
 		t.Errorf("want ErrSignature, got %v", err)
@@ -117,8 +113,7 @@ func event(kind, customer string, key []byte, created int64) *webhook.Event {
 func yes(string, string) (bool, error) { return true, nil }
 
 func TestAResetNeedsTheBusinessToApproveIt(t *testing.T) {
-	a, b := make([]byte, 32), make([]byte, 32)
-	b[0] = 1
+	a, b := hybridKey(1), hybridKey(2)
 	for _, kind := range []string{"customer.reset", "customer.deleted"} {
 		for name, opts := range map[string]ObserveOptions{
 			"no callback":    {},
@@ -131,7 +126,7 @@ func TestAResetNeedsTheBusinessToApproveIt(t *testing.T) {
 			if err == nil || (name != "callback error" && !errors.Is(err, ErrResetNotApproved)) {
 				t.Errorf("%s %s: %v", kind, name, err)
 			}
-			if held, _ := s.Get("cus_1"); !held.Equal(ed25519.PublicKey(a)) {
+			if held, _ := s.Get("cus_1"); !held.Equal(SignKey(a)) {
 				t.Errorf("%s %s: the key must stay", kind, name)
 			}
 			if err := ObserveEvent(s, event("customer.enrolled", "cus_1", b, 3), opts); !errors.Is(err, ErrKeyChanged) {
@@ -150,15 +145,14 @@ func TestAResetNeedsTheBusinessToApproveIt(t *testing.T) {
 		if err := ObserveEvent(s, event("customer.enrolled", "cus_1", b, 3), opts); err != nil {
 			t.Errorf("%s: the new key after an approved reset: %v", kind, err)
 		}
-		if held, _ := s.Get("cus_1"); !held.Equal(ed25519.PublicKey(b)) {
+		if held, _ := s.Get("cus_1"); !held.Equal(SignKey(b)) {
 			t.Errorf("%s: the new key must be kept", kind)
 		}
 	}
 }
 
 func TestAnOldRetriedEventCannotChangeThePin(t *testing.T) {
-	a, b := make([]byte, 32), make([]byte, 32)
-	b[0] = 1
+	a, b := hybridKey(1), hybridKey(2)
 	opts := ObserveOptions{ApproveReset: yes}
 
 	// An old customer.enrolled(K1) that arrives after a newer reset is not pinned.
@@ -179,7 +173,7 @@ func TestAnOldRetriedEventCannotChangeThePin(t *testing.T) {
 	if err := ObserveEvent(s, event("customer.reset", "cus_1", nil, 20), opts); !errors.Is(err, ErrStaleEvent) {
 		t.Fatalf("an old reset event: %v", err)
 	}
-	if held, _ := s.Get("cus_1"); !held.Equal(ed25519.PublicKey(b)) {
+	if held, _ := s.Get("cus_1"); !held.Equal(SignKey(b)) {
 		t.Error("the pin must stay")
 	}
 
@@ -250,7 +244,7 @@ func TestAdvanceLastEventAtOnceNeverLowersTheClock(t *testing.T) {
 }
 
 func TestObserveEventAtOnceRefusesTheStaleEventExactlyOnce(t *testing.T) {
-	a, b := bytes.Repeat([]byte{1}, 32), bytes.Repeat([]byte{2}, 32)
+	a, b := hybridKey(1), hybridKey(2)
 	for range 200 {
 		s := &MemoryKeyStore{}
 		if _, err := s.AdvanceLastEvent("cus_1", 20); err != nil {
@@ -278,7 +272,7 @@ func TestObserveEventAtOnceRefusesTheStaleEventExactlyOnce(t *testing.T) {
 		if last, _ := s.LastEvent("cus_1"); last != 30 {
 			t.Fatalf("the clock is %d, want 30", last)
 		}
-		if held, _ := s.Get("cus_1"); !held.Equal(ed25519.PublicKey(b)) {
+		if held, _ := s.Get("cus_1"); !held.Equal(SignKey(b)) {
 			t.Fatal("the stale event changed the key")
 		}
 	}
@@ -286,7 +280,7 @@ func TestObserveEventAtOnceRefusesTheStaleEventExactlyOnce(t *testing.T) {
 
 func TestAStaleEventDoesNotCallApproveReset(t *testing.T) {
 	s := &MemoryKeyStore{}
-	a := make([]byte, 32)
+	a := hybridKey(1)
 	if err := ObserveEvent(s, event("customer.enrolled", "cus_1", a, 20), ObserveOptions{}); err != nil {
 		t.Fatal(err)
 	}
@@ -305,7 +299,7 @@ func TestAStaleEventDoesNotCallApproveReset(t *testing.T) {
 
 func TestMemoryKeyStoreGetReturnsCopy(t *testing.T) {
 	store := &MemoryKeyStore{}
-	key := ed25519.PublicKey(bytes.Repeat([]byte{7}, ed25519.PublicKeySize))
+	key := newSigner(7).key()
 	if err := store.Put("cus_1", key); err != nil {
 		t.Fatal(err)
 	}

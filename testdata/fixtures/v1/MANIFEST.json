@@ -1,21 +1,21 @@
 {
   "files": {
     "LICENSE-go.txt": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
-    "PROVENANCE.md": "01cf8170258cd96654391f93593052eb48f21e7e9d596a0bf26f08525eeffaea",
+    "PROVENANCE.md": "dd959f38f51c6fba35c23c2830b9ca81b89c989ea33589436350dae4fbf1a3c2",
     "cbor.json": "247968a569f2b7f373b9ca22c521187e4bfb89615dda1930c69711557af44bbb",
-    "disclosure-envelope.json": "a55ee2602d58df106e337fd70d9f004385a75c9bffdfd3d55a049e2d39c19ec3",
-    "disclosure-key-fingerprint.json": "f62393699c4e2b8b75b85b78c532edd4b660bbcba2271079cd3f32c8e5010910",
+    "disclosure-envelope.json": "87cf3dec4373ed9fe0a1ad46634700afdb21efd8d65b50732fce166556a93b85",
+    "disclosure-key-fingerprint.json": "994fc92e38d1fb2bf745590aed146c4b2df5edd31edd878e611ec95681b71efa",
     "envelope.json": "3aa98474e878e95c8e90f50d8354d890277b8448a71f905e8ca35d0b3711584f",
     "field-padding.json": "d95190e4f5e9660ef04d85a2ca755ff8a718f71f7600c825b2c5dcf80b615510",
     "file-stream.json": "9a95be489f3812c44515c679bbce7ad601a96e74746c8117ea63a5fe0bb7a848",
     "hpke-xwing-aes256gcm-sample.json": "d3c8dcd5a2ccf022fb5b86eb236752378acad1b30f7cb8265ef26627b61f08b6",
     "hpke-xwing-vector.json": "8d58386a84810039f784bfe39d3038c64398366376dd0425faf90299bedec30a",
     "kdf.json": "6dee9efc628ecf8e0240f0276d1910a6facac7b92f423fc8a4b77d54b90a6704",
-    "keyring.json": "2996546986148416cc6678325028e71d5884cd8fcb7aea5b8f3c2f1875ac7f51",
+    "keyring.json": "49edd6976167db976a99abde31f7aaf19274aa6820322e1ffa8fd3e3090aebf0",
     "pedersen-h.json": "090dbec3c60485016fecb4cd70bbf68acdd99c036b55eca7a87e191f7983a9ff",
     "pedersen.json": "79994423b690acff06e79b4a733b4d678e5d372f03a36abdda50697d52bfeca0",
     "secret-normalization.json": "d1be485105d0fef1376cdcfe0fac1d2a273da1edae112b74499730e0d92b2296",
-    "sign.json": "75a38191c124a06b343e2f9f875810af51b3eb685b8a3b8b6fef34092d83ce76",
+    "sign.json": "7f6c7c3de737d175e3a65b0d199968fc14f1c127fa5dabde2e091bb1fd3fc9e7",
     "webhook-signature.json": "376ce5a6d39d77e14d41733d7e224699c9d973aa011449eaa8f38c1fcf1de0bb",
     "zstd-records.json": "b6e9c851049bd8de856dcdbe4445fee941806652e63403fa0ebe12d48df3afce"
   }
