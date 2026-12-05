@@ -41,7 +41,7 @@ The examples after step 1 use `ctx` and `c` from that step.
 ## 1. Install and connect
 
 ```sh
-go get github.com/Custodian-HQ/vault-go@v1.0.0
+go get github.com/Custodian-HQ/vault-go@v1.1.0
 ```
 
 Go keeps every version it has seen. Name the version you want, as above.
