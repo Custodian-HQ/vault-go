@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: The custodian-device-crypto release tag, for example v2.0.0 (final releases only)
+        description: The custodian-device-crypto release tag, for example v2.0.0 or v2.0.1-rc.1
         required: true
 permissions: {}
 concurrency:
@@ -29,8 +29,8 @@ jobs:
         env:
           APP_ID: ${{ vars.RELEASE_APP_ID }}
         run: |
-          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "The tag is not vMAJOR.MINOR.PATCH. Only final releases are taken." >&2
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
+            echo "The tag is not vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-prerelease." >&2
             exit 1
           fi
           if [ -z "$APP_ID" ]; then
