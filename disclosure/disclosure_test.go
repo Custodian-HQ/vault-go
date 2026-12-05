@@ -57,31 +57,33 @@ func TestHybridKeyMatchesThePublishedVector(t *testing.T) {
 	}
 }
 
-func TestEverySuiteHasAKeyPairThatRoundTrips(t *testing.T) {
-	for _, suite := range []string{SuiteHybrid, SuiteClassic} {
-		private, public, err := GenerateKey(suite)
-		if err != nil {
-			t.Fatal(err)
-		}
-		kem, _ := kemFor(suite)
-		pub, err := kem.NewPublicKey(public)
-		if err != nil {
-			t.Fatal(err)
-		}
-		enc, sender, err := hpke.NewSender(pub, hpke.HKDFSHA256(), hpke.AES256GCM(), []byte("i"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		ct, _ := sender.Seal([]byte("a"), []byte("hello"))
-		commit, _ := sender.Export(commitLabel, commitSize)
-		got, err := Open(suite, private, enc, []byte("i"), []byte("a"), ct, commit)
-		if err != nil || string(got) != "hello" {
-			t.Errorf("%s: %q, %v", suite, got, err)
-		}
+func TestTheHybridSuiteHasAKeyPairThatRoundTrips(t *testing.T) {
+	suite := SuiteHybrid
+	private, public, err := GenerateKey(suite)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kem, _ := kemFor(suite)
+	pub, err := kem.NewPublicKey(public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enc, sender, err := hpke.NewSender(pub, hpke.HKDFSHA256(), hpke.AES256GCM(), []byte("i"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ct, _ := sender.Seal([]byte("a"), []byte("hello"))
+	commit, _ := sender.Export(commitLabel, commitSize)
+	got, err := Open(suite, private, enc, []byte("i"), []byte("a"), ct, commit)
+	if err != nil || string(got) != "hello" {
+		t.Errorf("%s: %q, %v", suite, got, err)
 	}
 }
 
 func TestAnUnknownSuiteIsRefused(t *testing.T) {
+	if _, _, err := GenerateKey("cdv1-x25519-hkdf256-aes256gcm"); err == nil {
+		t.Error("the classic suite must be refused")
+	}
 	if _, _, err := GenerateKey("nope"); err == nil {
 		t.Error("an unknown suite must be refused")
 	}

@@ -318,7 +318,7 @@ func TestAFileCutAtAChunkBorderIsTruncated(t *testing.T) {
 }
 
 func TestAFileFromAnOpenedEnvelopeOpensWithItsGrant(t *testing.T) {
-	c := loadFixture(t)[2]
+	c := loadFixture(t)[1]
 	opened, err := OpenEnvelope(c.Envelope, c.expected())
 	if err != nil {
 		t.Fatal(err)

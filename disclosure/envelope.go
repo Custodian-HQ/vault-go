@@ -2,7 +2,6 @@ package disclosure
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -41,7 +40,7 @@ type Expected struct {
 	Keys  []string
 	Files []string
 	// SignKey is the customer's public vault-sign key. Use the one you kept from the customer.enrolled webhook.
-	SignKey ed25519.PublicKey
+	SignKey SignKey
 	// Suite and PrivateKey are your disclosure key.
 	Suite      string
 	PrivateKey []byte
@@ -134,8 +133,10 @@ func OpenEnvelope(raw []byte, want Expected) (*Opened, error) {
 		{text("v"), uint_(uint64(w.V))}, {text("suite"), text(w.Suite)}, {text("request_id"), text(w.RequestID)}, {text("business_id"), text(w.BusinessID)},
 		{text("customer_id"), text(w.CustomerID)}, {text("kid"), text(w.KID)}, {text("rk"), text(rk)}, {text("enc"), bstr(enc)}, {text("commit"), bstr(commit)}, {text("ct"), bstr(ct)},
 	})
-	message := append(append([]byte(signatureLabel), 0), statement...)
-	if len(want.SignKey) != ed25519.PublicKeySize || len(sig) != ed25519.SignatureSize || !ed25519.Verify(want.SignKey, message, sig) {
+	if err := want.SignKey.verify(signatureLabel, statement, sig); err != nil {
+		if errors.Is(err, ErrAlgorithm) || errors.Is(err, ErrSignKey) {
+			return nil, err
+		}
 		return nil, ErrSignature
 	}
 

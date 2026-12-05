@@ -2,7 +2,6 @@ package disclosure
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -51,15 +50,15 @@ func loadFixture(t *testing.T) []fixtureCase {
 func (c fixtureCase) expected() Expected {
 	private, _ := hex.DecodeString(c.PrivateKey)
 	sign, _ := hex.DecodeString(c.SignKey)
-	return Expected{RequestID: c.RequestID, BusinessID: c.BusinessID, CustomerID: c.CustomerID, KID: c.KID, Keys: c.Keys, Files: c.Files, SignKey: ed25519.PublicKey(sign), Suite: c.Suite, PrivateKey: private}
+	return Expected{RequestID: c.RequestID, BusinessID: c.BusinessID, CustomerID: c.CustomerID, KID: c.KID, Keys: c.Keys, Files: c.Files, SignKey: sign, Suite: c.Suite, PrivateKey: private}
 }
 
 // The fixture comes from custodian-device-crypto, where the browser code made it. This reader was written separately, so a pass here is
 // a second implementation agreeing with the first.
-func TestTheEnvelopeTheBrowserSealedOpensForBothSuites(t *testing.T) {
+func TestTheEnvelopeTheBrowserSealedOpens(t *testing.T) {
 	cases := loadFixture(t)
-	if len(cases) != 4 {
-		t.Fatalf("want two cases for each suite, one of them with files, got %d", len(cases))
+	if len(cases) != 3 {
+		t.Fatalf("want three cases (values, mixed, files only), got %d", len(cases))
 	}
 	withFiles := 0
 	for _, c := range cases {
@@ -90,7 +89,7 @@ func TestTheEnvelopeTheBrowserSealedOpensForBothSuites(t *testing.T) {
 }
 
 func TestAFileOnlyRequestHasNoValuesAndTheKeysCanBeDiscarded(t *testing.T) {
-	c := loadFixture(t)[3]
+	c := loadFixture(t)[2]
 	if len(c.Keys) != 0 || len(c.Files) != 1 {
 		t.Fatalf("%s is not the file-only case", c.Name)
 	}
@@ -108,7 +107,7 @@ func TestAFileOnlyRequestHasNoValuesAndTheKeysCanBeDiscarded(t *testing.T) {
 }
 
 func TestANameAskedForTwiceIsRefusedBeforeAnythingIsOpened(t *testing.T) {
-	c := loadFixture(t)[2]
+	c := loadFixture(t)[1]
 	want := c.expected()
 	want.Keys = append(want.Keys, want.Files[0])
 	if _, err := OpenEnvelope(c.Envelope, want); !errors.Is(err, ErrPayload) {
@@ -177,7 +176,7 @@ func TestEveryRefusalInTheFixtureIsRefusedForTheRightReason(t *testing.T) {
 func TestOnlyTheOwnerOfTheKeyCanOpen(t *testing.T) {
 	c := loadFixture(t)[1]
 	want := c.expected()
-	other, _, err := GenerateKey(SuiteClassic)
+	other, _, err := GenerateKey(SuiteHybrid)
 	if err != nil {
 		t.Fatal(err)
 	}
